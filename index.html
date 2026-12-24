@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0d1117" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>Mini Unity 3D</title>
+  <style>
+    * { box-sizing: border-box; touch-action: none; -webkit-user-select: none; user-select: none; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0d1117; color: #e6edf3; font-family: system-ui, sans-serif; }
+    #topbar { position: fixed; top: 8px; left: 8px; right: 8px; z-index: 10; display: flex; gap: 6px; flex-wrap: wrap; }
+    button, input[type="color"] { background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; padding: 7px 10px; font-size: 12px; }
+    button.active { background: #1f6feb; border-color: #58a6ff; }
+    #inspector { position: fixed; right: 8px; bottom: 8px; z-index: 10; width: 210px; background: rgba(22,27,34,0.92); border: 1px solid #30363d; border-radius: 10px; padding: 10px; font-size: 12px; }
+    .row { display: flex; align-items: center; justify-content: space-between; margin: 6px 0; gap: 6px; }
+    input[type="range"] { width: 110px; }
+    #playHud { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 15; }
+    #joy { position: fixed; left: 22px; bottom: 22px; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2); pointer-events: auto; }
+    #jumpBtn { position: fixed; right: 24px; bottom: 28px; width: 68px; height: 68px; border-radius: 50%; background: rgba(31,111,235,0.85); border: none; color: #fff; font-weight: 700; pointer-events: auto; }
+    #errBox { display: none; position: fixed; left: 8px; right: 8px; top: 54px; z-index: 30; background: #3b1219; color: #ffd6dc; border: 1px solid #f85149; border-radius: 8px; padding: 10px; font-size: 12px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <div id="topbar">
+    <button id="addBlock">+ Block</button>
+    <button id="modeSelect" class="active">Select</button>
+    <button id="modeDrag">Drag</button>
+    <button id="playBtn">Play</button>
+    <button id="delBtn">Delete</button>
+  </div>
+
+  <div id="errBox"></div>
+
+  <div id="inspector">
+    <div><b>Inspector</b></div>
+    <div class="row"><span>Paint</span><input id="colorInp" type="color" value="#4ea8de" /></div>
+    <div class="row"><span>Scale</span><input id="scaleInp" type="range" min="0.5" max="6" step="0.1" value="1" /></div>
+    <div class="row"><span>Height</span><input id="heightInp" type="range" min="0.5" max="10" step="0.2" value="2" /></div>
+  </div>
+
+  <div id="playHud">
+    <div id="joy"></div>
+    <button id="jumpBtn">JUMP</button>
+  </div>
+
+  <script type="module">
+    const errBox = document.getElementById('errBox');
+    const showErr = (m) => { errBox.style.display = 'block'; errBox.textContent = String(m); };
+    window.addEventListener('error', (e) => showErr(e.message || e.error));
+    window.addEventListener('unhandledrejection', (e) => showErr(e.reason));
+
+    let THREE;
+    for (const url of [
+      'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
+      'https://unpkg.com/three@0.160.0/build/three.module.js'
+    ]) {
+      try { THREE = await import(url); break; } catch (_) {}
+    }
+    if (!THREE) { showErr('Three.js CDN load nahi ho paya.'); throw new Error('No THREE'); }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    if (!renderer.getContext()) { showErr('WebGL available nahi hai.'); throw new Error('No WebGL'); }
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#1c2533');
+
+    const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 500);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.1);
+    dir.position.set(20, 35, 20);
+    scene.add(dir);
+
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: '#2b3a2e' }));
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+    scene.add(new THREE.GridHelper(160, 80, 0x4b5563, 0x27303f));
+
+    const objects = [];
+    let selected = null, mode = 'select', isPlaying = false, dragging = false;
+    const raycaster = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    const colorInp = document.getElementById('colorInp');
+    const scaleInp = document.getElementById('scaleInp');
+    const heightInp = document.getElementById('heightInp');
+    const modeSelect = document.getElementById('modeSelect');
+    const modeDrag = document.getElementById('modeDrag');
+    const playHud = document.getElementById('playHud');
+
+    function selectObj(mesh) {
+      selected = mesh;
+      if (!mesh) return;
+      colorInp.value = '#' + mesh.material.color.getHexString();
+      scaleInp.value = mesh.scale.x;
+      heightInp.value = mesh.scale.y * mesh.userData.h;
+    }
+
+    function spawnBlock(x = 0, z = 0, color = '#4ea8de', w = 2, h = 2, d = 2) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color }));
+      mesh.position.set(x, h / 2, z);
+      mesh.userData = { w, h, d };
+      scene.add(mesh);
+      objects.push(mesh);
+      selectObj(mesh);
+    }
+
+    spawnBlock(0, 0, '#e07a5f', 4, 3, 4);
+    spawnBlock(7, -3, '#81b29a', 3, 2, 3);
+
+    function setMode(m) {
+      mode = m;
+      modeSelect.classList.toggle('active', m === 'select');
+      modeDrag.classList.toggle('active', m === 'drag');
+    }
+    modeSelect.onclick = () => setMode('select');
+    modeDrag.onclick = () => setMode('drag');
+    document.getElementById('addBlock').onclick = () => spawnBlock((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+    document.getElementById('delBtn').onclick = () => {
+      if (!selected) return;
+      scene.remove(selected);
+      objects.splice(objects.indexOf(selected), 1);
+      selected = null;
+    };
+
+    colorInp.oninput = () => selected && selected.material.color.set(colorInp.value);
+    scaleInp.oninput = () => { if (!selected) return; const s = parseFloat(scaleInp.value); selected.scale.x = s; selected.scale.z = s; };
+    heightInp.oninput = () => { if (!selected) return; const h = parseFloat(heightInp.value); selected.scale.y = h / selected.userData.h; selected.position.y = h / 2; };
+
+    let lastPtr = { x: 0, y: 0 }, orbitYaw = 0.7, orbitPitch = 0.65, orbitDist = 26;
+    function updateOrbit() {
+      camera.position.set(
+        Math.sin(orbitYaw) * Math.cos(orbitPitch) * orbitDist,
+        Math.max(2, Math.sin(orbitPitch) * orbitDist),
+        Math.cos(orbitYaw) * Math.cos(orbitPitch) * orbitDist
+      );
+      camera.lookAt(0, 1, 0);
+    }
+    updateOrbit();
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      lastPtr = { x: e.clientX, y: e.clientY };
+      if (isPlaying) return;
+      const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(objects);
+      if (hits.length) { selectObj(hits[0].object); if (mode === 'drag') dragging = true; }
+      else if (mode === 'select') dragging = false;
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      const dx = e.clientX - lastPtr.x, dy = e.clientY - lastPtr.y;
+      lastPtr = { x: e.clientX, y: e.clientY };
+      if (isPlaying) {
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y -= dx * 0.005;
+        camera.rotation.x = Math.max(-1.2, Math.min(1.2, camera.rotation.x - dy * 0.005));
+        return;
+      }
+      if (dragging && selected && mode === 'drag') {
+        const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+        raycaster.setFromCamera(ndc, camera);
+        const pt = new THREE.Vector3();
+        if (raycaster.ray.intersectPlane(plane, pt)) {
+          selected.position.x = Math.round(pt.x);
+          selected.position.z = Math.round(pt.z);
+        }
+      } else if (e.buttons || e.pressure > 0) {
+        orbitYaw -= dx * 0.008;
+        orbitPitch = Math.max(0.15, Math.min(1.35, orbitPitch + dy * 0.008));
+        updateOrbit();
+      }
+    });
+    addEventListener('pointerup', () => { dragging = false; });
+
+    const joy = document.getElementById('joy');
+    let joyVec = { x: 0, y: 0 }, joyActive = false;
+    joy.addEventListener('pointerdown', () => { joyActive = true; });
+    addEventListener('pointerup', () => { joyActive = false; joyVec = { x: 0, y: 0 }; });
+    joy.addEventListener('pointermove', (e) => {
+      if (!joyActive) return;
+      const r = joy.getBoundingClientRect();
+      joyVec.x = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / 45));
+      joyVec.y = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / 45));
+    });
+
+    let velY = 0;
+    document.getElementById('jumpBtn').onclick = () => { if (camera.position.y <= 1.85) velY = 7.5; };
+    document.getElementById('playBtn').onclick = (e) => {
+      isPlaying = !isPlaying;
+      e.target.textContent = isPlaying ? 'Stop' : 'Play';
+      playHud.style.display = isPlaying ? 'block' : 'none';
+      if (isPlaying) { camera.position.set(0, 1.8, 12); camera.rotation.set(0, 0, 0); }
+      else updateOrbit();
+    };
+
+    let prev = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - prev) / 1000);
+      prev = now;
+      if (isPlaying) {
+        const f = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), camera.rotation.y);
+        const r = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), camera.rotation.y);
+        camera.position.addScaledVector(f, -joyVec.y * 8 * dt);
+        camera.position.addScaledVector(r, joyVec.x * 8 * dt);
+        velY -= 18 * dt;
+        camera.position.y += velY * dt;
+        if (camera.position.y < 1.8) { camera.position.y = 1.8; velY = 0; }
+      }
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>
