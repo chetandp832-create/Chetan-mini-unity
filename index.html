@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0d1117" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>Mini Unity 3D</title>
+  <style>
+    * { box-sizing: border-box; touch-action: none; -webkit-user-select: none; user-select: none; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0d1117; color: #e6edf3; font-family: system-ui, sans-serif; }
+    #topbar { position: fixed; top: 8px; left: 8px; right: 8px; z-index: 20; display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+    button, input[type="color"], select { background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; padding: 6px 8px; font-size: 11px; }
+    button.active { background: #1f6feb; border-color: #58a6ff; }
+    .map-bar { display: flex; align-items: center; gap: 5px; background: rgba(22,27,34,0.92); border: 1px solid #30363d; border-radius: 8px; padding: 4px 8px; font-size: 11px; }
+    .map-bar input[type="range"] { width: 82px; }
+    .panel { position: fixed; z-index: 15; background: rgba(22,27,34,0.94); border: 1px solid #30363d; border-radius: 10px; padding: 9px; font-size: 11px; }
+    #assetsPanel { left: 8px; top: 52px; width: 174px; max-height: 68vh; overflow-y: auto; display: none; }
+    #assetsPanel.open { display: block; }
+    .sec-title { margin-top: 8px; color: #8b949e; font-weight: 700; font-size: 10px; text-transform: uppercase; }
+    .asset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 4px; }
+    #hierarchy { margin-top: 8px; border-top: 1px solid #30363d; padding-top: 6px; max-height: 110px; overflow-y: auto; }
+    .h-item { padding: 4px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .h-item.selected { background: #1f6feb; }
+    #inspector { right: 8px; bottom: 8px; width: 236px; max-height: 74vh; overflow-y: auto; display: none; }
+    #inspector.open { display: block; }
+    .row { display: flex; align-items: center; justify-content: space-between; margin: 5px 0; gap: 5px; }
+    .row span { min-width: 54px; color: #c9d1d9; }
+    .row input[type="range"] { flex: 1; }
+    .row input[type="number"] { width: 52px; background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 2px 4px; font-size: 11px; }
+    .btn-row { display: flex; gap: 5px; margin-top: 6px; flex-wrap: wrap; }
+    #errBox { display: none; position: fixed; left: 8px; right: 8px; top: 52px; z-index: 50; background: #3b1219; color: #ffd6dc; border: 1px solid #f85149; border-radius: 8px; padding: 10px; font-size: 12px; white-space: pre-wrap; }
+    #joyWrap { display: none; position: fixed; left: 18px; bottom: 20px; z-index: 25; width: 110px; height: 110px; border-radius: 50%; background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.28); }
+    #joyKnob { position: absolute; left: 35px; top: 35px; width: 40px; height: 40px; border-radius: 50%; background: rgba(88,166,255,0.75); pointer-events: none; }
+    #playHud { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 24; }
+    #crosshair { position: fixed; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid rgba(255,255,255,0.8); border-radius: 50%; }
+    #fireBtn { position: fixed; right: 104px; bottom: 28px; width: 64px; height: 64px; border-radius: 50%; background: rgba(218,54,51,0.9); border: none; color: #fff; font-weight: 700; pointer-events: auto; }
+    #jumpBtn { position: fixed; right: 24px; bottom: 28px; width: 64px; height: 64px; border-radius: 50%; background: rgba(31,111,235,0.9); border: none; color: #fff; font-weight: 700; pointer-events: auto; }
+    #sprintBtn { position: fixed; right: 24px; bottom: 102px; padding: 7px 11px; border-radius: 20px; background: rgba(22,27,34,0.9); pointer-events: auto; }
+    #codeModal { display: none; position: fixed; inset: 14px; z-index: 60; background: #0d1117; border: 1px solid #30363d; border-radius: 12px; padding: 12px; flex-direction: column; gap: 8px; }
+    #codeModal.open { display: flex; }
+    #codeOut { flex: 1; width: 100%; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; padding: 10px; font-family: monospace; font-size: 11px; resize: none; -webkit-user-select: text; user-select: text; touch-action: auto; }
+    #fileInp { display: none; }
+  </style>
+</head>
+<body>
+  <div id="topbar">
+    <button id="toggleAssets" class="active">+ Assets</button>
+    <button id="modeSelect" class="active">Select</button>
+    <button id="modeDrag">Drag</button>
+    <button id="focusBtn">Focus</button>
+    <button id="botBtn">Bot Edit</button>
+    <button id="playBtn">Play</button>
+    <button id="toggleInsp" class="active">Inspector</button>
+    <div class="map-bar">
+      <span>Map</span>
+      <input id="mapKmSlider" type="range" min="0.2" max="200" step="0.2" value="1" />
+      <span id="mapKmLabel">1.0 km</span>
+    </div>
+    <button id="importBtn">Import</button>
+    <button id="codeBtn">&lt;/&gt; Code</button>
+    <button id="saveBtn">Save</button>
+    <input id="fileInp" type="file" accept=".json,.js,.html,.py,.cs,.cpp,.txt" />
+  </div>
+
+  <div id="errBox"></div>
+
+  <div id="assetsPanel" class="panel open">
+    <b>Add Object</b>
+    <div class="sec-title">Build & Terrain</div>
+    <div class="asset-grid">
+      <button data-type="block">Block</button>
+      <button data-type="brick">Bricks</button>
+      <button data-type="hill">Pahad</button>
+      <button data-type="rock">Patthar</button>
+      <button data-type="house">House</button>
+      <button data-type="stairs">Sidhi</button>
+      <button data-type="road">Road</button>
+      <button data-type="tree">Tree</button>
+    </div>
+    <div class="sec-title">Furniture & Props</div>
+    <div class="asset-grid">
+      <button data-type="sofa">Sofa</button>
+      <button data-type="bed">Bed</button>
+      <button data-type="table">Table</button>
+      <button data-type="chair">Chair</button>
+      <button data-type="tv">TV Unit</button>
+      <button data-type="lamp">Lamp</button>
+      <button data-type="car">Car</button>
+      <button data-type="spawn">Spawn</button>
+    </div>
+    <div id="hierarchy"></div>
+  </div>
+
+  <div id="inspector" class="panel open">
+    <b id="inspTitle">Inspector</b>
+    <div class="row"><span>Paint</span><input id="colorInp" type="color" value="#4ea8de" /></div>
+    <div class="row"><span>Width</span><input id="wSlider" type="range" min="0.4" max="20" step="0.2" value="1" /></div>
+    <div class="row"><span>Height</span><input id="hSlider" type="range" min="0.4" max="30" step="0.2" value="1" /></div>
+    <div class="row"><span>Depth</span><input id="dSlider" type="range" min="0.4" max="20" step="0.2" value="1" /></div>
+    <div id="shapeControls">
+      <div class="row"><span>Shape X</span><input id="shX" type="range" min="0.5" max="2.5" step="0.05" value="1" /></div>
+      <div class="row"><span>Shape Y</span><input id="shY" type="range" min="0.4" max="2.6" step="0.05" value="1" /></div>
+      <div class="row"><span>Shape Z</span><input id="shZ" type="range" min="0.5" max="2.5" step="0.05" value="1" /></div>
+    </div>
+    <div class="row">
+      <span>Pos</span>
+      <input id="px" type="number" step="0.5" /><input id="py" type="number" step="0.5" /><input id="pz" type="number" step="0.5" />
+    </div>
+    <div class="row">
+      <span>Rot°</span>
+      <input id="rx" type="number" step="15" /><input id="ry" type="number" step="15" /><input id="rz" type="number" step="15" />
+    </div>
+    <div class="row"><span>Collider</span><input id="colInp" type="checkbox" checked /></div>
+    <div class="btn-row">
+      <button id="dupBtn">Duplicate</button>
+      <button id="delBtn">Delete</button>
+    </div>
+  </div>
+
+  <!-- Export Map to Code Modal -->
+  <div id="codeModal">
+    <div class="row" style="margin:0;">
+      <b>Export Map Code</b>
+      <select id="langSelect">
+        <option value="json">JSON (Universal)</option>
+        <option value="html">HTML + Three.js</option>
+        <option value="js">JavaScript Array</option>
+        <option value="py">Python (Ursina)</option>
+        <option value="cs">C# (Unity)</option>
+        <option value="cpp">C++ (Raylib)</option>
+      </select>
+      <button id="copyCodeBtn">Copy</button>
+      <button id="dlCodeBtn">Download</button>
+      <button id="closeCodeBtn">Close</button>
+    </div>
+    <textarea id="codeOut" readonly></textarea>
+  </div>
+
+  <!-- Shared Joystick for Bot Edit & Play Mode -->
+  <div id="joyWrap"><div id="joyKnob"></div></div>
+
+  <div id="playHud">
+    <div id="crosshair"></div>
+    <button id="sprintBtn">Sprint: OFF</button>
+    <button id="fireBtn">FIRE</button>
+    <button id="jumpBtn">JUMP</button>
+  </div>
+
+  <script type="module">
+    const errBox = document.getElementById('errBox');
+    const showErr = (m) => { errBox.style.display = 'block'; errBox.textContent = String(m); };
+    addEventListener('error', (e) => showErr(e.message || e.error));
+    addEventListener('unhandledrejection', (e) => showErr(e.reason));
+
+    let THREE;
+    for (const url of [
+      'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
+      'https://unpkg.com/three@0.160.0/build/three.module.js'
+    ]) {
+      try { THREE = await import(url); break; } catch (_) {}
+    }
+    if (!THREE) { showErr('Three.js CDN load failed.'); throw new Error('No THREE'); }
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    if (!renderer.getContext()) { showErr('WebGL unavailable.'); throw new Error('No WebGL'); }
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#1c2533');
+    scene.fog = new THREE.FogExp2('#1c2533', 0.002);
+    const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 20000);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.88));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.15);
+    dir.position.set(45, 90, 40);
+    scene.add(dir);
+
+    function makeBrickTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#c8ccd0'; ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = '#ffffff';
+      const rows = 8, cols = 4, h = 256 / rows, w = 256 / cols;
+      for (let r = 0; r < rows; r++) {
+        const offset = (r % 2) * (w / 2);
+        for (let col = -1; col <= cols; col++) {
+          ctx.fillRect(col * w + offset + 3, r * h + 3, w - 6, h - 6);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      return tex;
+    }
+    const brickTex = makeBrickTexture();
+
+    const mapKmSlider = document.getElementById('mapKmSlider');
+    const mapKmLabel = document.getElementById('mapKmLabel');
+    let ground, grid;
+    function setMapKm(km) {
+      const clamped = Math.max(0.2, Math.min(200, km));
+      mapKmSlider.value = String(clamped);
+      mapKmLabel.textContent = clamped >= 10 ? Math.round(clamped) + ' km' : clamped.toFixed(1) + ' km';
+      const size = Math.max(120, Math.min(20000, Math.round(clamped <= 10 ? clamped * 200 : 2000 + (clamped - 10) * 90)));
+      if (ground) scene.remove(ground);
+      if (grid) scene.remove(grid);
+      ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ color: '#2b3a2e' }));
+      ground.rotation.x = -Math.PI / 2;
+      scene.add(ground);
+      grid = new THREE.GridHelper(size, Math.min(120, Math.max(20, Math.round(size / 20))), 0x4b5563, 0x27303f);
+      scene.add(grid);
+      camera.far = Math.max(2000, size * 2.5);
+      camera.updateProjectionMatrix();
+      scene.fog.density = Math.max(0.00008, Math.min(0.004, 1.8 / size));
+    }
+    setMapKm(1);
+    mapKmSlider.oninput = () => setMapKm(parseFloat(mapKmSlider.value));
+
+    function makeBot() {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.9, 0.4), new THREE.MeshStandardMaterial({ color: '#2563eb' }));
+      body.position.y = 1.05;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), new THREE.MeshStandardMaterial({ color: '#f1c27d' }));
+      head.position.y = 1.78;
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.65, 0.24), new THREE.MeshStandardMaterial({ color: '#1f2937' }));
+      legL.position.set(-0.18, 0.32, 0);
+      const legR = legL.clone(); legR.position.x = 0.18;
+      g.add(body, head, legL, legR);
+      return g;
+    }
+    const bot = makeBot();
+    bot.position.set(-10, 0, 1.5);
+    bot.visible = false;
+    scene.add(bot);
+
+    let audioCtx;
+    function playShot() {
+      try {
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(45, audioCtx.currentTime + 0.12);
+        gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.12);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.12);
+      } catch (_) {}
+    }
+
+    const objects = [];
+    let selected = null, mode = 'select', isPlaying = false, isBotMode = false, dragging = false, idCounter = 1;
+    const raycaster = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    function makeMorphGeo(baseGeo, seed = 1) {
+      const g = baseGeo.clone();
+      const pos = g.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        const n = Math.sin(x * 1.7 + seed) * Math.cos(z * 1.9 + seed * 1.3) * 0.18;
+        pos.setXYZ(i, x * (1 + n), y + (y > 0 ? n * 1.5 : 0), z * (1 - n * 0.7));
+      }
+      g.computeVertexNormals();
+      return g;
+    }
+
+    function makeAsset(type, color, shape = { x: 1, y: 1, z: 1 }) {
+      const g = new THREE.Group();
+      const paint = color || '#4ea8de';
+      if (type === 'brick') {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.3, 1.3), new THREE.MeshStandardMaterial({ map: brickTex, color: color || '#b84a39' }));
+        m.position.y = 0.65; g.add(m);
+      } else if (type === 'hill') {
+        const m = new THREE.Mesh(makeMorphGeo(new THREE.ConeGeometry(12, 16, 18, 8), 2.1), new THREE.MeshStandardMaterial({ color: color || '#4f6d52', flatShading: true }));
+        m.position.y = 8; m.scale.set(shape.x, shape.y, shape.z); g.add(m);
+      } else if (type === 'rock') {
+        const m = new THREE.Mesh(makeMorphGeo(new THREE.DodecahedronGeometry(3.2, 1), 4.7), new THREE.MeshStandardMaterial({ color: color || '#6c757d', flatShading: true }));
+        m.position.y = 2.2; m.scale.set(shape.x, shape.y, shape.z); g.add(m);
+      } else if (type === 'house') {
+        const wallMat = new THREE.MeshStandardMaterial({ map: brickTex, color: color || '#d8d2c5', side: THREE.DoubleSide });
+        const floor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.4, 10), new THREE.MeshStandardMaterial({ color: '#7c5838' })); floor.position.y = 0.2;
+        const back = new THREE.Mesh(new THREE.BoxGeometry(10, 5, 0.4), wallMat); back.position.set(0, 2.7, -4.8);
+        const left = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5, 10), wallMat); left.position.set(-4.8, 2.7, 0);
+        const right = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5, 10), wallMat); right.position.set(4.8, 2.7, 0);
+        const frontL = new THREE.Mesh(new THREE.BoxGeometry(3.5, 5, 0.4), wallMat); frontL.position.set(-3.25, 2.7, 4.8);
+        const frontR = new THREE.Mesh(new THREE.BoxGeometry(3.5, 5, 0.4), wallMat); frontR.position.set(3.25, 2.7, 4.8);
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.3, 0.4), wallMat); lintel.position.set(0, 4.55, 4.8);
+        g.add(floor, back, left, right, frontL, frontR, lintel);
+      } else if (type === 'stairs') {
+        for (let i = 0; i < 8; i++) {
+          const st = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.5, 0.9), new THREE.MeshStandardMaterial({ color: color || '#8d6e63' }));
+          st.position.set(0, 0.25 + i * 0.5, -i * 0.7); g.add(st);
+        }
+      } else if (type === 'sofa') {
+        const mat = new THREE.MeshStandardMaterial({ color: color || '#3a6ea5' });
+        const base = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.7, 1.4), mat); base.position.y = 0.35;
+        const back = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.1, 0.4), mat); back.position.set(0, 0.85, -0.5);
+        g.add(base, back);
+      } else if (type === 'bed') {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.5, 4.0), new THREE.MeshStandardMaterial({ color: '#6b4423' })); frame.position.y = 0.25;
+        const sheet = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.35, 3.6), new THREE.MeshStandardMaterial({ color: color || '#edf2f4' })); sheet.position.y = 0.65;
+        const pillow = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.25, 0.7), new THREE.MeshStandardMaterial({ color: '#ffffff' })); pillow.position.set(0, 0.9, -1.3);
+        g.add(frame, sheet, pillow);
+      } else if (type === 'table') {
+        const top = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.2, 1.6), new THREE.MeshStandardMaterial({ color: color || '#9c6644' })); top.position.y = 1.1;
+        g.add(top);
+        for (const [lx, lz] of [[-1.2, -0.6], [1.2, -0.6], [-1.2, 0.6], [1.2, 0.6]]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.1, 0.18), new THREE.MeshStandardMaterial({ color: '#4a3219' }));
+          leg.position.set(lx, 0.55, lz); g.add(leg);
+        }
+      } else if (type === 'chair') {
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.15, 0.9), new THREE.MeshStandardMaterial({ color: color || '#b08968' })); seat.position.y = 0.75;
+        const back = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.15), new THREE.MeshStandardMaterial({ color: color || '#b08968' })); back.position.set(0, 1.2, -0.38);
+        g.add(seat, back);
+      } else if (type === 'tv') {
+        const stand = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.7, 0.8), new THREE.MeshStandardMaterial({ color: '#2b2d42' })); stand.position.y = 0.35;
+        const screen = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.5, 0.16), new THREE.MeshStandardMaterial({ color: color || '#111827', emissive: '#1d3557', emissiveIntensity: 0.4 })); screen.position.set(0, 1.55, 0);
+        g.add(stand, screen);
+      } else if (type === 'lamp') {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.15, 2.8, 8), new THREE.MeshStandardMaterial({ color: '#374151' })); pole.position.y = 1.4;
+        const shade = new THREE.Mesh(new THREE.ConeGeometry(0.65, 0.7, 12), new THREE.MeshStandardMaterial({ color: color || '#ffd166', emissive: '#ffbe0b', emissiveIntensity: 0.5 })); shade.position.y = 2.8;
+        g.add(pole, shade);
+      } else if (type === 'road') {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(8, 0.2, 24), new THREE.MeshStandardMaterial({ color: color || '#374151' })); m.position.y = 0.1; g.add(m);
+      } else if (type === 'tree') {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 3.5, 8), new THREE.MeshStandardMaterial({ color: '#7c4a2d' })); trunk.position.y = 1.75;
+        const crown = new THREE.Mesh(new THREE.ConeGeometry(2.8, 5.5, 8), new THREE.MeshStandardMaterial({ color: color || '#2d6a4f' })); crown.position.y = 5.8;
+        g.add(trunk, crown);
+      } else if (type === 'car') {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.1, 4.6), new THREE.MeshStandardMaterial({ color: color || '#e63946' })); body.position.y = 1.0;
+        const cab = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.9, 2.2), new THREE.MeshStandardMaterial({ color: '#a8dadc' })); cab.position.set(0, 1.9, -0.2);
+        g.add(body, cab);
+      } else if (type === 'spawn') {
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.3, 16), new THREE.MeshStandardMaterial({ color: color || '#3fb950' })); m.position.y = 0.15; g.add(m);
+      } else {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.5, 2.5), new THREE.MeshStandardMaterial({ color: paint })); m.position.y = 1.25; g.add(m);
+      }
+      g.traverse((c) => { if (c.isMesh) c.userData.root = g; });
+      return g;
+    }
+
+    const hierarchyEl = document.getElementById('hierarchy');
+    const inspTitle = document.getElementById('inspTitle');
+    const colorInp = document.getElementById('colorInp');
+    const wSlider = document.getElementById('wSlider'), hSlider = document.getElementById('hSlider'), dSlider = document.getElementById('dSlider');
+    const shX = document.getElementById('shX'), shY = document.getElementById('shY'), shZ = document.getElementById('shZ');
+    const shapeControls = document.getElementById('shapeControls');
+    const px = document.getElementById('px'), py = document.getElementById('py'), pz = document.getElementById('pz');
+    const rx = document.getElementById('rx'), ry = document.getElementById('ry'), rz = document.getElementById('rz');
+    const colInp = document.getElementById('colInp');
+
+    function refreshHierarchy() {
+      hierarchyEl.innerHTML = '';
+      objects.forEach((obj) => {
+        const d = document.createElement('div');
+        d.className = 'h-item' + (obj === selected ? ' selected' : '');
+        d.textContent = obj.userData.name;
+        d.onclick = () => selectObj(obj);
+        hierarchyEl.appendChild(d);
+      });
+    }
+
+    function syncInspector() {
+      if (!selected) { inspTitle.textContent = 'Inspector (None)'; shapeControls.style.display = 'none'; return; }
+      const u = selected.userData;
+      inspTitle.textContent = u.name;
+      shapeControls.style.display = (u.type === 'hill' || u.type === 'rock') ? 'block' : 'none';
+      const firstMesh = selected.children.find((c) => c.isMesh);
+      if (firstMesh) colorInp.value = '#' + firstMesh.material.color.getHexString();
+      wSlider.value = selected.scale.x; hSlider.value = selected.scale.y; dSlider.value = selected.scale.z;
+      shX.value = u.shape.x; shY.value = u.shape.y; shZ.value = u.shape.z;
+      px.value = selected.position.x.toFixed(1); py.value = selected.position.y.toFixed(1); pz.value = selected.position.z.toFixed(1);
+      rx.value = Math.round(THREE.MathUtils.radToDeg(selected.rotation.x));
+      ry.value = Math.round(THREE.MathUtils.radToDeg(selected.rotation.y));
+      rz.value = Math.round(THREE.MathUtils.radToDeg(selected.rotation.z));
+      colInp.checked = u.collider !== false;
+    }
+
+    function selectObj(obj) { selected = obj; syncInspector(); refreshHierarchy(); }
+
+    const orbitTarget = new THREE.Vector3(0, 1.5, 0);
+    let orbitYaw = 0.7, orbitPitch = 0.55, orbitDist = 36;
+    function updateOrbit() {
+      camera.position.set(
+        orbitTarget.x + Math.sin(orbitYaw) * Math.cos(orbitPitch) * orbitDist,
+        Math.max(1.2, orbitTarget.y + Math.sin(orbitPitch) * orbitDist),
+        orbitTarget.z + Math.cos(orbitYaw) * Math.cos(orbitPitch) * orbitDist
+      );
+      camera.lookAt(orbitTarget);
+    }
+    updateOrbit();
+
+    function spawnAsset(type, opts = {}) {
+      const allowed = ['block','brick','hill','rock','house','stairs','road','tree','sofa','bed','table','chair','tv','lamp','car','spawn'];
+      const cleanType = allowed.includes(String(type).toLowerCase()) ? String(type).toLowerCase() : 'block';
+      const shape = opts.shape || { x: 1, y: 1, z: 1 };
+      const obj = makeAsset(cleanType, opts.color, shape);
+      obj.userData = { id: idCounter++, name: `${cleanType}_${idCounter}`, type: cleanType, color: opts.color, shape, collider: opts.collider !== false };
+      obj.position.set(opts.x ?? (orbitTarget.x + (Math.random() - 0.5) * 6), opts.y ?? 0, opts.z ?? (orbitTarget.z + (Math.random() - 0.5) * 6));
+      obj.rotation.set(opts.rx ?? 0, opts.ry ?? 0, opts.rz ?? 0);
+      obj.scale.set(opts.sx ?? 1, opts.sy ?? 1, opts.sz ?? 1);
+      scene.add(obj); objects.push(obj); selectObj(obj);
+      return obj;
+    }
+
+    function exportData() {
+      return {
+        mapKm: parseFloat(mapKmSlider.value),
+        items: objects.map((o) => ({
+          type: o.userData.type, color: o.userData.color || '#4ea8de', shape: o.userData.shape, collider: o.userData.collider,
+          x: +o.position.x.toFixed(2), y: +o.position.y.toFixed(2), z: +o.position.z.toFixed(2),
+          rx: +o.rotation.x.toFixed(2), ry: +o.rotation.y.toFixed(2), rz: +o.rotation.z.toFixed(2),
+          sx: +o.scale.x.toFixed(2), sy: +o.scale.y.toFixed(2), sz: +o.scale.z.toFixed(2)
+        }))
+      };
+    }
+
+    // Multi-Language Code Generator
+    function generateCode(lang) {
+      const data = exportData();
+      if (lang === 'json') return JSON.stringify(data, null, 2);
+      if (lang === 'js') return `export const mapData = ${JSON.stringify(data, null, 2)};`;
+      if (lang === 'py') {
+        const lines = data.items.map(i => `Entity(model='cube', position=(${i.x}, ${i.y}, ${i.z}), scale=(${i.sx}, ${i.sy}, ${i.sz})) # ${i.type}`);
+        return `# Map Size: ${data.mapKm} km\nfrom ursina import *\napp = Ursina()\n` + lines.join('\n') + `\napp.run()`;
+      }
+      if (lang === 'cs') {
+        const lines = data.items.map(i => `    // ${i.type}\n    Instantiate(prefab, new Vector3(${i.x}f, ${i.y}f, ${i.z}f), Quaternion.identity).transform.localScale = new Vector3(${i.sx}f, ${i.sy}f, ${i.sz}f);`);
+        return `// Unity C# Map (${data.mapKm} km)\nusing UnityEngine;\npublic class MapLoader : MonoBehaviour {\n  public GameObject prefab;\n  void Start() {\n${lines.join('\n')}\n  }\n}`;
+      }
+      if (lang === 'cpp') {
+        const lines = data.items.map(i => `  DrawCube((Vector3){${i.x}f, ${i.y}f, ${i.z}f}, ${i.sx}f, ${i.sy}f, ${i.sz}f, GRAY); // ${i.type}`);
+        return `// Raylib C++ Map (${data.mapKm} km)\nvoid DrawMap() {\n${lines.join('\n')}\n}`;
+      }
+      return `<!DOCTYPE html><html><body style="margin:0;overflow:hidden"><script type="module">\nimport * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';\nconst mapData = ${JSON.stringify(data)};\nconsole.log('Loaded map:', mapData.mapKm + ' km', mapData.items.length, 'objects');\n<\/script></body></html>`;
+    }
+
+    // Universal Map Importer (JSON, JS, HTML, Python, C#, C++, TXT)
+    function parseAnyMapText(text) {
+      try {
+        const direct = JSON.parse(text);
+        if (direct) return direct;
+      } catch (_) {}
+      const jsonMatch = text.match(/mapData\s*=\s*(\{[\s\S]*?\})\s*;/) || text.match(/(\{\s*"mapKm"[\s\S]*\})/);
+      if (jsonMatch) {
+        try { return JSON.parse(jsonMatch[1]); } catch (_) {}
+      }
+      // Fallback: extract Vector3 / position tuples from Python, C#, C++
+      const items = [];
+      const kmMatch = text.match(/(\d+(?:\.\d+)?)\s*km/i);
+      const regex = /(?:position|Vector3)\s*[=(]\s*\(?\s*(-?\d+(?:\.\d+)?)f?\s*,\s*(-?\d+(?:\.\d+)?)f?\s*,\s*(-?\d+(?:\.\d+)?)f?/gi;
+      let m;
+      while ((m = regex.exec(text)) !== null) {
+        items.push({ type: 'block', x: parseFloat(m[1]), y: parseFloat(m[2]), z: parseFloat(m[3]) });
+      }
+      return { mapKm: kmMatch ? parseFloat(kmMatch[1]) : 1, items };
+    }
+
+    // Starter scene
+    spawnAsset('house', { x: -10, z: -8 });
+    spawnAsset('stairs', { x: -10, z: -1.5 });
+    spawnAsset('sofa', { x: -12, z: -9 });
+    spawnAsset('hill', { x: 24, z: -26, shape: { x: 1.4, y: 1.2, z: 1.1 } });
+    spawnAsset('rock', { x: 10, z: -6 });
+    spawnAsset('brick', { x: 3, z: 2 });
+    spawnAsset('road', { x: 0, z: 10 });
+    spawnAsset('tree', { x: -22, z: 4 });
+    spawnAsset('spawn', { x: 0, z: 18 });
+
+    // UI Events
+    document.getElementById('toggleAssets').onclick = (e) => { document.getElementById('assetsPanel').classList.toggle('open'); e.target.classList.toggle('active'); };
+    document.getElementById('toggleInsp').onclick = (e) => { document.getElementById('inspector').classList.toggle('open'); e.target.classList.toggle('active'); };
+    document.querySelectorAll('[data-type]').forEach((b) => { b.onclick = () => spawnAsset(b.dataset.type); });
+
+    const modeSelect = document.getElementById('modeSelect'), modeDrag = document.getElementById('modeDrag');
+    function setMode(m) { mode = m; modeSelect.classList.toggle('active', m === 'select'); modeDrag.classList.toggle('active', m === 'drag'); }
+    modeSelect.onclick = () => setMode('select');
+    modeDrag.onclick = () => setMode('drag');
+
+    document.getElementById('focusBtn').onclick = () => {
+      if (!selected) return;
+      orbitTarget.set(selected.position.x, Math.max(1.2, selected.position.y + 1.5), selected.position.z);
+      orbitDist = Math.max(8, Math.min(28, orbitDist));
+      if (!isPlaying && !isBotMode) updateOrbit();
+    };
+
+    const joyWrap = document.getElementById('joyWrap'), joyKnob = document.getElementById('joyKnob');
+    const playHud = document.getElementById('playHud');
+    const botBtn = document.getElementById('botBtn'), playBtn = document.getElementById('playBtn');
+
+    botBtn.onclick = () => {
+      isBotMode = !isBotMode;
+      if (isBotMode && isPlaying) { isPlaying = false; playBtn.textContent = 'Play'; playHud.style.display = 'none'; }
+      botBtn.classList.toggle('active', isBotMode);
+      bot.visible = isBotMode;
+      joyWrap.style.display = (isBotMode || isPlaying) ? 'block' : 'none';
+      if (isBotMode) {
+        if (selected && selected.userData.type === 'house') bot.position.set(selected.position.x, 0, selected.position.z + 6.5);
+        orbitTarget.set(bot.position.x, 1.5, bot.position.z);
+        orbitDist = 7; orbitPitch = 0.25; updateOrbit();
+      }
+    };
+
+    playBtn.onclick = () => {
+      isPlaying = !isPlaying;
+      if (isPlaying && isBotMode) { isBotMode = false; botBtn.classList.remove('active'); bot.visible = false; }
+      playBtn.textContent = isPlaying ? 'Stop' : 'Play';
+      playHud.style.display = isPlaying ? 'block' : 'none';
+      joyWrap.style.display = (isBotMode || isPlaying) ? 'block' : 'none';
+      const spawn = objects.find((o) => o.userData.type === 'spawn');
+      if (isPlaying) { camera.position.set(spawn ? spawn.position.x : 0, 1.8, spawn ? spawn.position.z : 18); camera.rotation.set(0, 0, 0); }
+      else updateOrbit();
+    };
+
+    // Code Export Modal
+    const codeModal = document.getElementById('codeModal');
+    const langSelect = document.getElementById('langSelect');
+    const codeOut = document.getElementById('codeOut');
+    document.getElementById('codeBtn').onclick = () => { codeOut.value = generateCode(langSelect.value); codeModal.classList.add('open'); };
+    document.getElementById('closeCodeBtn').onclick = () => codeModal.classList.remove('open');
+    langSelect.onchange = () => { codeOut.value = generateCode(langSelect.value); };
+    document.getElementById('copyCodeBtn').onclick = () => navigator.clipboard?.writeText(codeOut.value);
+    document.getElementById('dlCodeBtn').onclick = () => {
+      const ext = langSelect.value;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([codeOut.value], { type: 'text/plain' }));
+      a.download = `mini-unity-map.${ext}`; a.click();
+    };
+
+    // Save & Universal Import
+    document.getElementById('saveBtn').onclick = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(exportData(), null, 2)], { type: 'application/json' }));
+      a.download = 'mini-unity-map-v7.json'; a.click();
+    };
+    const fileInp = document.getElementById('fileInp');
+    document.getElementById('importBtn').onclick = () => fileInp.click();
+    fileInp.onchange = async () => {
+      const f = fileInp.files[0]; if (!f) return;
+      const parsed = parseAnyMapText(await f.text());
+      const items = Array.isArray(parsed) ? parsed : (parsed.items || []);
+      if (parsed.mapKm) setMapKm(parsed.mapKm);
+      if (items.length) {
+        objects.forEach((o) => scene.remove(o)); objects.length = 0;
+        items.forEach((item) => spawnAsset(item.type, item));
+      } else {
+        showErr('Is file mein koi valid map coordinates nahi mile.');
+      }
+      fileInp.value = '';
+    };
+
+    colorInp.oninput = () => {
+      if (!selected) return;
+      selected.userData.color = colorInp.value;
+      selected.children.forEach((c) => { if (c.isMesh && selected.userData.type !== 'tree') c.material.color.set(colorInp.value); });
+    };
+    function applySliders() {
+      if (!selected) return;
+      selected.scale.set(+wSlider.value || 1, +hSlider.value || 1, +dSlider.value || 1);
+      if (selected.userData.type === 'hill' || selected.userData.type === 'rock') {
+        const u = selected.userData;
+        u.shape = { x: +shX.value || 1, y: +shY.value || 1, z: +shZ.value || 1 };
+        const pos = selected.position, rot = selected.rotation, sc = selected.scale, col = u.color;
+        const idx = objects.indexOf(selected);
+        scene.remove(selected);
+        const rebuilt = makeAsset(u.type, col, u.shape);
+        rebuilt.userData = u;
+        rebuilt.position.copy(pos); rebuilt.rotation.copy(rot); rebuilt.scale.copy(sc);
+        scene.add(rebuilt); objects[idx] = rebuilt; selected = rebuilt;
+      }
+    }
+    [wSlider, hSlider, dSlider, shX, shY, shZ].forEach((el) => { el.oninput = applySliders; });
+    [px, py, pz, rx, ry, rz].forEach((el) => {
+      el.onchange = () => {
+        if (!selected) return;
+        selected.position.set(+px.value || 0, +py.value || 0, +pz.value || 0);
+        selected.rotation.set(THREE.MathUtils.degToRad(+rx.value || 0), THREE.MathUtils.degToRad(+ry.value || 0), THREE.MathUtils.degToRad(+rz.value || 0));
+      };
+    });
+    colInp.onchange = () => { if (selected) selected.userData.collider = colInp.checked; };
+    document.getElementById('dupBtn').onclick = () => {
+      if (!selected) return;
+      const u = selected.userData;
+      spawnAsset(u.type, {
+        x: selected.position.x + 2, y: selected.position.y, z: selected.position.z + 2,
+        rx: selected.rotation.x, ry: selected.rotation.y, rz: selected.rotation.z,
+        sx: selected.scale.x, sy: selected.scale.y, sz: selected.scale.z,
+        color: u.color, shape: { ...u.shape }, collider: u.collider
+      });
+    };
+    document.getElementById('delBtn').onclick = () => {
+      if (!selected) return;
+      scene.remove(selected); objects.splice(objects.indexOf(selected), 1);
+      selected = null; syncInspector(); refreshHierarchy();
+    };
+
+    // Multi-touch Gesture System
+    const pointers = new Map();
+    let prevPinchDist = 0, prevMid = null;
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        dragging = false;
+        const [p1, p2] = [...pointers.values()];
+        prevPinchDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        prevMid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+        return;
+      }
+      if (isPlaying) return;
+      const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(objects, true);
+      if (hits.length) { selectObj(hits[0].object.userData.root || hits[0].object); if (mode === 'drag') dragging = true; }
+      else dragging = false;
+    });
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      const prev = pointers.get(e.pointerId); if (!prev) return;
+      const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (isPlaying) {
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y -= dx * 0.005;
+        camera.rotation.x = Math.max(-1.2, Math.min(1.2, camera.rotation.x - dy * 0.005));
+        return;
+      }
+      if (pointers.size === 2) {
+        const [p1, p2] = [...pointers.values()];
+        const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+        const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        if (prevMid) {
+          const panSpeed = Math.max(0.05, orbitDist * 0.0022);
+          const forward = new THREE.Vector3(-Math.sin(orbitYaw), 0, -Math.cos(orbitYaw));
+          const right = new THREE.Vector3(Math.cos(orbitYaw), 0, -Math.sin(orbitYaw));
+          orbitTarget.addScaledVector(right, -(mid.x - prevMid.x) * panSpeed);
+          orbitTarget.addScaledVector(forward, (mid.y - prevMid.y) * panSpeed);
+        }
+        if (prevPinchDist > 0) orbitDist = Math.max(3.5, Math.min(900, orbitDist * (prevPinchDist / dist)));
+        prevMid = mid; prevPinchDist = dist; updateOrbit(); return;
+      }
+      if (dragging && selected && mode === 'drag') {
+        const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+        raycaster.setFromCamera(ndc, camera);
+        const pt = new THREE.Vector3();
+        if (raycaster.ray.intersectPlane(plane, pt)) {
+          selected.position.x = Math.round(pt.x * 2) / 2;
+          selected.position.z = Math.round(pt.z * 2) / 2;
+          syncInspector();
+        }
+      } else {
+        orbitYaw -= dx * 0.008;
+        orbitPitch = Math.max(0.08, Math.min(1.45, orbitPitch + dy * 0.008));
+        updateOrbit();
+      }
+    });
+    function clearPtr(e) { pointers.delete(e.pointerId); if (pointers.size < 2) { prevPinchDist = 0; prevMid = null; } if (pointers.size === 0) dragging = false; }
+    addEventListener('pointerup', clearPtr); addEventListener('pointercancel', clearPtr);
+
+    // Joystick
+    let joyVec = { x: 0, y: 0 }, joyActive = false, sprint = false, velY = 0;
+    joyWrap.addEventListener('pointerdown', (e) => { e.stopPropagation(); joyActive = true; });
+    addEventListener('pointerup', () => { joyActive = false; joyVec = { x: 0, y: 0 }; joyKnob.style.transform = 'translate(0px,0px)'; });
+    joyWrap.addEventListener('pointermove', (e) => {
+      if (!joyActive) return; e.stopPropagation();
+      const r = joyWrap.getBoundingClientRect();
+      const vx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / 42));
+      const vy = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / 42));
+      joyVec = { x: vx, y: vy }; joyKnob.style.transform = `translate(${vx * 30}px, ${vy * 30}px)`;
+    });
+    document.getElementById('sprintBtn').onclick = (e) => { sprint = !sprint; e.target.textContent = 'Sprint: ' + (sprint ? 'ON' : 'OFF'); };
+    document.getElementById('jumpBtn').onclick = () => { if (camera.position.y <= 1.85) velY = 8; };
+    document.getElementById('fireBtn').onclick = () => {
+      playShot();
+      const start = camera.position.clone().add(new THREE.Vector3(0, -0.25, 0));
+      const dirVec = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([start, start.clone().addScaledVector(dirVec, 90)]), new THREE.LineBasicMaterial({ color: 0xffd166 }));
+      scene.add(line); setTimeout(() => scene.remove(line), 80);
+    };
+
+    let prev = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+      if (isBotMode && (joyVec.x || joyVec.y)) {
+        const f = new THREE.Vector3(-Math.sin(orbitYaw), 0, -Math.cos(orbitYaw));
+        const r = new THREE.Vector3(Math.cos(orbitYaw), 0, -Math.sin(orbitYaw));
+        bot.position.addScaledVector(f, -joyVec.y * 7 * dt);
+        bot.position.addScaledVector(r, joyVec.x * 7 * dt);
+        bot.rotation.y = orbitYaw + Math.PI;
+        orbitTarget.set(bot.position.x, 1.5, bot.position.z); updateOrbit();
+      } else if (isPlaying) {
+        const speed = sprint ? 16 : 9;
+        const f = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), camera.rotation.y);
+        const r = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), camera.rotation.y);
+        camera.position.addScaledVector(f, -joyVec.y * speed * dt);
+        camera.position.addScaledVector(r, joyVec.x * speed * dt);
+        velY -= 18 * dt; camera.position.y += velY * dt;
+        if (camera.position.y < 1.8) { camera.position.y = 1.8; velY = 0; }
+      }
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>
