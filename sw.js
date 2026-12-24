@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mini-unity-3d-v5';
+const CACHE_NAME = 'mini-unity-3d-v7';
 const CORE_ASSETS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (event) => {
